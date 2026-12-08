@@ -581,6 +581,32 @@
         </table></div>
       </div>
 
+      <div class="panel" id="topemp-panel">
+        <div class="panel-head">
+          <h2>Top employees — whole year</h2>
+          <span class="hint">Ranked by sales for the year. Each Xero invoice is counted once (not once per payment) and credited to the employee on its first entry. Walk-in, “LIC …”, DENNIS and unassigned sales are shown separately, not ranked.</span>
+        </div>
+        <div class="filters">
+          <div class="field"><label>Year</label><input type="number" id="topemp-year" placeholder="e.g. 2026" /></div>
+          <div class="field"><label>Entity</label>
+            <select id="topemp-entity">
+              <option value="">Combined (all entities)</option>
+              <option value="SOLE PROPRIETORSHIP">Sole Proprietorship only</option>
+              <option value="CORPORATION">Corporation only</option>
+            </select>
+          </div>
+          <button class="btn small accent" id="topemp-run">Run</button>
+          <button class="btn small ghost" id="topemp-export">Export CSV</button>
+        </div>
+        <div class="table-wrap"><table class="data" id="topemp-table">
+          <thead><tr>
+            <th class="num">Rank</th><th>Employee</th><th class="num"># Invoices</th><th class="num">Total sales</th>
+            <th class="num">% of year</th><th class="num">Collected in year</th><th class="num">Average sale</th><th>Best month</th>
+          </tr></thead>
+          <tbody></tbody>
+        </table></div>
+      </div>
+
       <div class="panel">
         <div class="panel-head">
           <h2>Sales for the period</h2>
@@ -1323,6 +1349,6 @@
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
 <script src="config.js" onerror="console.warn('config.js not found — copy config.example.js to config.js')"></script>
-<script src="app.js?v=20261024e"></script>
+<script src="app.js?v=20261207"></script>
 </body>
 </html>

@@ -2924,7 +2924,90 @@
      DAILY OPERATIONS REPORT (cash/sales summary + staff performance)
      ===================================================================== */
   let lastExpCatRows = [];
+  // Top employees for a whole year. The "Employee performance" table above
+  // adds up Total once per payment row, so an invoice paid in installments is
+  // counted several times there; this ranking counts each Xero invoice once and
+  // credits it to the employee on its FIRST entry (an invoice belongs to the
+  // year it was first logged).
+  let lastTopEmployeeRows = [];
+  async function loadTopEmployees() {
+    if (!requireDb()) return;
+    const yearEl = $("topemp-year");
+    const year = Number(yearEl.value) || new Date().getFullYear();
+    yearEl.value = year;
+    const entity = $("topemp-entity").value;
+    const tb = $("topemp-table").querySelector("tbody");
+    tb.innerHTML = `<tr class="empty-row"><td colspan="8">Loading…</td></tr>`;
+    const { data, error } = await fetchAllPages((a, b) => {
+      let q = sb.from("sales")
+        .select("id,trx_date,reference_person,is_walkin,total_amount,amount_received,invoice_no,business_entity")
+        .is("deleted_at", null).gte("trx_date", `${year - 1}-01-01`).lte("trx_date", `${year}-12-31`)
+        .order("trx_date").order("id");
+      if (entity === "SOLE PROPRIETORSHIP") q = q.or("business_entity.eq.SOLE PROPRIETORSHIP,business_entity.is.null");
+      else if (entity) q = q.eq("business_entity", entity);
+      return q.range(a, b);
+    });
+    if (error) { tb.innerHTML = ""; return toast(error.message, true); }
+    const normInv = (v) => String(v || "").trim().replace(/\s+/g, " ").toUpperCase();
+    // one group per Xero invoice (per entity); rows without an invoice no. stand alone
+    const groups = new Map();
+    (data || []).forEach((r) => {
+      const k = normInv(r.invoice_no) ? (r.business_entity || "SOLE PROPRIETORSHIP") + "|" + normInv(r.invoice_no) : "#" + r.id;
+      if (!groups.has(k)) groups.set(k, { first: r, collected: 0 });
+      if (String(r.trx_date || "").startsWith(String(year))) groups.get(k).collected += Number(r.amount_received || 0);
+    });
+    const people = new Map();   // ranked employees
+    const house = { name: "Walk-in / house accounts / unassigned", count: 0, total: 0, collected: 0, months: {} };
+    let grandTotal = 0, grandCount = 0, grandCollected = 0;
+    groups.forEach((g) => {
+      const r = g.first;
+      if (!String(r.trx_date || "").startsWith(String(year))) return; // first logged in the previous year
+      const raw = (r.reference_person || "").trim();
+      const amount = Number(r.total_amount || 0);
+      const month = String(r.trx_date).slice(5, 7);
+      let bucket;
+      if (!raw || r.is_walkin || isNonEmployeeStaffPlaceholder(raw)) bucket = house;
+      else {
+        const key = raw.toUpperCase();
+        if (!people.has(key)) people.set(key, { name: raw, count: 0, total: 0, collected: 0, months: {} });
+        bucket = people.get(key);
+      }
+      bucket.count += 1; bucket.total += amount; bucket.collected += g.collected;
+      bucket.months[month] = (bucket.months[month] || 0) + amount;
+      grandTotal += amount; grandCount += 1; grandCollected += g.collected;
+    });
+    const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    const bestMonth = (b) => {
+      const e = Object.entries(b.months).sort((x, y) => y[1] - x[1])[0];
+      return e ? `${MONTHS[Number(e[0]) - 1]} (₱ ${fmtMoney(e[1])})` : "";
+    };
+    const ranked = Array.from(people.values()).sort((a, b) => b.total - a.total);
+    const pct = (n) => (grandTotal > 0 ? ((n / grandTotal) * 100).toFixed(1) + "%" : "");
+    lastTopEmployeeRows = ranked.map((p, i) => ({ rank: i + 1, employee: p.name, invoices: p.count, total_sales: p.total, pct_of_year: pct(p.total), collected: p.collected, average_sale: p.count ? p.total / p.count : 0, best_month: bestMonth(p) }));
+    if (house.count) lastTopEmployeeRows.push({ rank: "", employee: house.name, invoices: house.count, total_sales: house.total, pct_of_year: pct(house.total), collected: house.collected, average_sale: house.total / house.count, best_month: bestMonth(house) });
+    if (!lastTopEmployeeRows.length) { tb.innerHTML = `<tr class="empty-row"><td colspan="8">No sales found for ${year}</td></tr>`; return; }
+    const rowHtml = (r, muted) => `<tr${muted ? ' style="color:var(--muted, #6b7280);"' : ""}>
+        <td class="num">${r.rank}</td><td>${escapeHtml(r.employee)}</td><td class="num">${r.invoices}</td>
+        <td class="num">₱ ${fmtMoney(r.total_sales)}</td><td class="num">${r.pct_of_year}</td>
+        <td class="num">₱ ${fmtMoney(r.collected)}</td><td class="num">₱ ${fmtMoney(r.average_sale)}</td><td>${escapeHtml(r.best_month)}</td></tr>`;
+    tb.innerHTML = lastTopEmployeeRows.map((r) => rowHtml(r, r.rank === "")).join("") +
+      `<tr><td></td><td><strong>TOTAL ${year}</strong></td><td class="num"><strong>${grandCount}</strong></td>
+        <td class="num"><strong>₱ ${fmtMoney(grandTotal)}</strong></td><td class="num"><strong>${grandTotal > 0 ? "100.0%" : ""}</strong></td>
+        <td class="num"><strong>₱ ${fmtMoney(grandCollected)}</strong></td><td></td><td></td></tr>`;
+  }
   function initOpsReportForm() {
+    $("topemp-year").value = new Date().getFullYear();
+    $("topemp-run").addEventListener("click", loadTopEmployees);
+    $("topemp-entity").addEventListener("change", loadTopEmployees);
+    $("topemp-year").addEventListener("change", loadTopEmployees);
+    $("topemp-export").addEventListener("click", () => {
+      if (!lastTopEmployeeRows.length) return toast("Nothing to export yet — run the report first", true);
+      downloadCSV(`top_employees_${$("topemp-year").value}.csv`, lastTopEmployeeRows, [
+        { label: "Rank", key: "rank" }, { label: "Employee", key: "employee" }, { label: "# Invoices", key: "invoices" },
+        { label: "Total sales", key: "total_sales" }, { label: "% of year", key: "pct_of_year" },
+        { label: "Collected in year", key: "collected" }, { label: "Average sale", key: "average_sale" }, { label: "Best month", key: "best_month" },
+      ]);
+    });
     $("opsreport-from").value = todayISO();
     $("opsreport-to").value = todayISO();
     $("opsreport-apply").addEventListener("click", loadOpsReport);
@@ -2943,8 +3026,10 @@
     });
   }
 
+  let topEmployeesLoaded = false;
   async function loadOpsReport() {
     if (!requireDb()) return;
+    if (!topEmployeesLoaded) { topEmployeesLoaded = true; loadTopEmployees(); }
     loadCashCountForDate();
     if (!$("opsreport-from").value) $("opsreport-from").value = todayISO();
     if (!$("opsreport-to").value) $("opsreport-to").value = todayISO();
