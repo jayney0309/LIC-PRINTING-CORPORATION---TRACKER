@@ -172,20 +172,99 @@
   const ADMIN_ONLY_VIEWS = ["invoices", "salessearch", "cashdisbursement", "expensesreport", "withholding", "reports", "incomestatement", "audit", "commission", "staff"];
   let currentRole = "staff";
 
-  // Daily Sales and Daily Expenses each have two locked-entity nav entries
-  // (Sole Prop / Corp) instead of a dropdown on the form, so staff can't
-  // accidentally file one entity's transaction under the other.
-  let currentSalesEntity = "SOLE PROPRIETORSHIP";
-  let currentExpensesEntity = "SOLE PROPRIETORSHIP";
+  // Daily Sales and Daily Expenses are each ONE page now, with the entity
+  // picked on the form itself (two big buttons) instead of two separate
+  // locked-entity sidebar entries. To keep staff from filing one entity's
+  // transaction under the other: nothing is pre-selected on page load,
+  // Save refuses to run until an entity is picked, and the form is
+  // color-coded (teal = Sole Prop, purple = Corp) once one is. The pick
+  // stays in place after a save so a batch of same-entity entries doesn't
+  // need re-picking each time.
+  let currentSalesEntity = "";
+  let currentExpensesEntity = "";
+  // Old bookmarks / open tabs still carry #sales-sp, #sales-corp, ... --
+  // those land on the merged page with that entity already picked.
   const NAV_ENTITY = {
     "sales-sp": { kind: "sales", entity: "SOLE PROPRIETORSHIP" },
     "sales-corp": { kind: "sales", entity: "CORPORATION" },
     "expenses-sp": { kind: "expenses", entity: "SOLE PROPRIETORSHIP" },
     "expenses-corp": { kind: "expenses", entity: "CORPORATION" },
   };
-  const VIEW_SECTION = { "sales-sp": "sales", "sales-corp": "sales", "expenses-sp": "expenses", "expenses-corp": "expenses" };
+  const VIEW_SECTION = {};
+  // LIC Printing Corporation was only registered with BIR on July 3, 2026 --
+  // a Corp sale/expense dated before that is almost certainly meant for
+  // Sole Prop (or has a wrong date), so it's flagged before saving.
+  const CORP_REGISTERED_ON = "2026-07-03";
   function fullEntityLabel(v) {
+    if (!v) return "";
     return v === "CORPORATION" ? "LIC Printing Corporation" : "LIC Printing Shop (Sole Proprietorship)";
+  }
+  function entityBadge(v) {
+    if (v === "CORPORATION") return '<span class="badge corp">Corp</span>';
+    if (v === "SOLE PROPRIETORSHIP") return '<span class="badge sp">Sole Prop</span>';
+    return "";
+  }
+  // Paints one of the merged forms for the picked entity (or for "none
+  // picked yet"): highlights the chosen button, colors the panel, and
+  // relabels the Save button so it's obvious where the entry is going.
+  function paintEntityForm(kind, entity) {
+    const panel = $(kind + "-form-panel");
+    panel.classList.toggle("is-sp", entity === "SOLE PROPRIETORSHIP");
+    panel.classList.toggle("is-corp", entity === "CORPORATION");
+    panel.querySelectorAll(".entity-choice").forEach((b) => b.classList.toggle("active", b.dataset.entity === entity));
+    $(kind + "-entity-picker").classList.remove("needs-pick");
+    $(kind + "-entity-label").textContent = entity ? fullEntityLabel(entity) : "No business picked yet";
+    const noun = kind === "sales" ? "sale" : "expense";
+    $(kind + "-submit").textContent = entity ? `Save ${noun} — ${entityLabel(entity)}` : `Save ${noun}`;
+  }
+  function setSalesEntity(entity) {
+    currentSalesEntity = entity || "";
+    $("sales-entity").value = currentSalesEntity;
+    paintEntityForm("sales", currentSalesEntity);
+    updateSalesFormForEntity();
+    // The ATC prefix (WI.../WC...) depends on the entity -- re-derive it if
+    // a withholding % is already picked.
+    if ($("sales-taxwithheld-pct").value) updateSalesTaxWithheldFromPct();
+    checkCorpVatThreshold();
+    if (typeof refreshAmountWarning === "function" && $("sales-invoice").value.trim()) refreshAmountWarning();
+  }
+  function setExpensesEntity(entity) {
+    currentExpensesEntity = entity || "";
+    $("expenses-entity").value = currentExpensesEntity;
+    paintEntityForm("expenses", currentExpensesEntity);
+    if ($("expenses-import-preview").style.display !== "none") updateImportSummary();
+  }
+  // Clicking the other entity while EDITING an existing entry moves that
+  // entry to the other business -- allowed (it fixes a mis-filed entry), but
+  // only after an explicit confirm.
+  function wireEntityPicker(kind) {
+    $(kind + "-entity-picker").querySelectorAll(".entity-choice").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        const next = btn.dataset.entity;
+        const current = kind === "sales" ? currentSalesEntity : currentExpensesEntity;
+        if (next === current) return;
+        const editing = $(kind + "-id").value;
+        if (editing && current && !confirm(`Move this ${kind === "sales" ? "sale" : "expense"} from ${fullEntityLabel(current)} to ${fullEntityLabel(next)}?`)) return;
+        if (kind === "sales") setSalesEntity(next); else setExpensesEntity(next);
+      })
+    );
+  }
+  // Returns false (and flags the picker) when no entity is picked, or when
+  // the user backs out of the pre-registration Corp warning.
+  function confirmEntityBeforeSave(kind, entity, dateStr) {
+    if (!entity) {
+      const picker = $(kind + "-entity-picker");
+      picker.classList.remove("needs-pick");
+      void picker.offsetWidth; // restart the pulse animation
+      picker.classList.add("needs-pick");
+      picker.scrollIntoView({ behavior: "smooth", block: "center" });
+      toast(`Pick LIC Printing Shop or LIC Printing Corporation first — the ${kind === "sales" ? "sale" : "expense"} was NOT saved.`, true);
+      return false;
+    }
+    if (entity === "CORPORATION" && dateStr && dateStr < CORP_REGISTERED_ON) {
+      return confirm(`⚠ This is dated ${fmtDate(dateStr)}, but LIC Printing Corporation was only registered with BIR on ${fmtDate(CORP_REGISTERED_ON)}.\n\nShould this be under LIC Printing Shop (Sole Prop) instead, or is the date wrong?\n\nPress OK only if it really belongs to the Corporation on this date.`);
+    }
+    return true;
   }
 
   // Default ATC suggested for each withholding rate -- a starting point only.
@@ -300,8 +379,7 @@
   const views = ["dashboard", "sales", "expenses", "pettycash", "receivables", "bills", "opsreport", "commission", "staff", "invoices", "salessearch", "cashdisbursement", "expensesreport", "withholding", "reports", "incomestatement", "audit"];
   const titles = {
     dashboard: "Dashboard",
-    "sales-sp": "Daily Sales — LIC Printing Shop", "sales-corp": "Daily Sales — LIC Printing Corporation",
-    "expenses-sp": "Daily Expenses — LIC Printing Shop", "expenses-corp": "Daily Expenses — LIC Printing Corporation",
+    sales: "Daily Sales", expenses: "Daily Expenses",
     pettycash: "Petty Cash Vouchers",
     receivables: "Receivables", bills: "Bill Tracker", opsreport: "Daily Operations Report", commission: "Commission", staff: "Employees",
     invoices: "Sales Report", salessearch: "Sales Search", cashdisbursement: "Cash Disbursement", expensesreport: "Expenses Report", withholding: "2307 Register", reports: "Reports", incomestatement: "Income Statement",
@@ -310,6 +388,8 @@
   const loaded = {};
   const loaders = {
     dashboard: loadDashboard,
+    sales: loadSales, expenses: loadExpenses,
+    // legacy hashes from the old split pages (redirected in showView)
     "sales-sp": loadSales, "sales-corp": loadSales,
     "expenses-sp": loadExpenses, "expenses-corp": loadExpenses,
     pettycash: loadPettyCash,
@@ -325,17 +405,11 @@
     }
     const nav = NAV_ENTITY[name];
     if (nav) {
-      if (nav.kind === "sales") {
-        currentSalesEntity = nav.entity;
-        $("sales-entity").value = currentSalesEntity;
-        $("sales-entity-label").textContent = fullEntityLabel(currentSalesEntity);
-        updateSalesFormForEntity();
-        checkCorpVatThreshold();
-      } else {
-        currentExpensesEntity = nav.entity;
-        $("expenses-entity").value = currentExpensesEntity;
-        $("expenses-entity-label").textContent = fullEntityLabel(currentExpensesEntity);
-      }
+      // Legacy #sales-sp / #expenses-corp link: open the merged page with
+      // that entity already picked (unless an entry is mid-edit there).
+      if (nav.kind === "sales") { if (!$("sales-id").value) setSalesEntity(nav.entity); }
+      else if (!$("expenses-id").value) setExpensesEntity(nav.entity);
+      name = nav.kind;
     }
     const sectionId = VIEW_SECTION[name] || name;
     views.forEach((v) => {
@@ -657,8 +731,8 @@
   }
   function initSalesForm() {
     $("sales-date").value = todayISO();
-    $("sales-entity").value = currentSalesEntity;
-    updateSalesFormForEntity();
+    wireEntityPicker("sales");
+    setSalesEntity("");
     $("sales-total").addEventListener("input", () => { updateSalesTaxWithheldFromPct(); updateSalesVatPreview(); });
     let amountWarnTimer = null;
     const queueAmountWarning = () => { clearTimeout(amountWarnTimer); amountWarnTimer = setTimeout(refreshAmountWarning, 400); };
@@ -682,6 +756,7 @@
     $("sales-form").addEventListener("submit", async (e) => {
       e.preventDefault();
       if (!requireDb()) return;
+      if (!confirmEntityBeforeSave("sales", currentSalesEntity, $("sales-date").value)) return;
       const amountWarns = await checkSaleWarnings();
       if (amountWarns.length && !confirm("⚠ Pakisuri bago i-save:\n\n" + amountWarns.map((w) => "• " + w).join("\n\n") + "\n\nI-save pa rin?")) return;
       const id = $("sales-id").value;
@@ -741,24 +816,26 @@
       resetSalesForm();
       loadSales();
       loadDashboard.dirty = true;
-      if (currentSalesEntity === "CORPORATION") checkCorpVatThreshold();
+      checkCorpVatThreshold();
     });
     $("sales-cancel-edit").addEventListener("click", resetSalesForm);
     $("sales-f-apply").addEventListener("click", loadSales);
     $("sales-f-search").addEventListener("keydown", (e) => {
       if (e.key === "Enter") { e.preventDefault(); loadSales(); }
     });
-    ["sales-f-from", "sales-f-to", "sales-f-status"].forEach((id) => $(id).addEventListener("change", loadSales));
+    ["sales-f-from", "sales-f-to", "sales-f-status", "sales-f-entity"].forEach((id) => $(id).addEventListener("change", loadSales));
     $("sales-f-clear").addEventListener("click", () => {
       ["sales-f-from", "sales-f-to", "sales-f-search"].forEach((id) => ($(id).value = ""));
       $("sales-f-status").value = "";
+      $("sales-f-entity").value = "";
       loadSales();
     });
     $("sales-export").addEventListener("click", async () => {
       if (!requireDb()) return;
       const rows = await fetchSalesRows();
-      downloadCSV(currentSalesEntity === "CORPORATION" ? "sales_corporation.csv" : "sales_sole_prop.csv", rows, [
-        { label: "Date", key: "trx_date" }, { label: "Tradename", key: "tradename" },
+      const fEnt = $("sales-f-entity").value;
+      downloadCSV(fEnt === "CORPORATION" ? "sales_corporation.csv" : fEnt === "SOLE PROPRIETORSHIP" ? "sales_sole_prop.csv" : "sales_both_entities.csv", rows, [
+        { label: "Date", key: "trx_date" }, { label: "Entity", get: (r) => entityLabel(r.business_entity) }, { label: "Tradename", key: "tradename" },
         { label: "Employee", key: "reference_person" }, { label: "Total", key: "total_amount" },
         { label: "Received", key: "amount_received" }, { label: "Balance", key: "running_balance" },
         { label: "Status", key: "running_status" }, { label: "Mode", key: "mode_of_payment" },
@@ -773,6 +850,7 @@
     $("sales-form").reset();
     $("sales-id").value = "";
     $("sales-entity").value = currentSalesEntity;
+    paintEntityForm("sales", currentSalesEntity);
     $("sales-date").value = todayISO();
     $("sales-received").value = "0";
     $("sales-vat-preview").value = "";
@@ -870,6 +948,7 @@
     // export) can pass 1000 rows on its own; a flat .limit(1000) would
     // silently drop the rest.
     const from = $("sales-f-from").value, to = $("sales-f-to").value, status = $("sales-f-status").value, search = $("sales-f-search").value.trim();
+    const entityF = $("sales-f-entity").value;
     const buildQ = (from_, to_) => {
       // Was missing .is("deleted_at", null) -- the exact same bug already
       // found and fixed in Sales Search (see the comment on its own
@@ -877,7 +956,8 @@
       // it were live, with nothing marking it as gone, so the same Xero
       // invoice could show 2 rows in Daily Sales while Sales Search (and
       // every other view) correctly showed only 1.
-      let q = sb.from("v_sales_status").select("*").eq("business_entity", currentSalesEntity).is("deleted_at", null).order("trx_date", { ascending: false });
+      let q = sb.from("v_sales_status").select("*").is("deleted_at", null).order("trx_date", { ascending: false }).order("id", { ascending: false });
+      if (entityF) q = q.eq("business_entity", entityF);
       if (from) q = q.gte("trx_date", from);
       if (to) q = q.lte("trx_date", to);
       if (status) q = q.eq("status", status);
@@ -905,7 +985,7 @@
     const tb = $("sales-table").querySelector("tbody");
     tb.innerHTML = rows.length
       ? rows.map((r) => `<tr>
-          <td>${fmtDate(r.trx_date)}</td><td>${escapeHtml(r.tradename)}</td><td>${escapeHtml(r.reference_person || "")}</td>
+          <td>${fmtDate(r.trx_date)}</td><td>${entityBadge(r.business_entity)}</td><td>${escapeHtml(r.tradename)}</td><td>${escapeHtml(r.reference_person || "")}</td>
           <td class="num">₱ ${fmtMoney(r.total_amount)}</td><td class="num">₱ ${fmtMoney(r.amount_received)}</td>
           <td class="num">₱ ${fmtMoney(r.running_balance)}</td><td>${statusBadge(r.running_status)}</td>
           <td>${escapeHtml(r.mode_of_payment || "")}</td><td>${escapeHtml(r.invoice_no || "")}${r.linked_payment_label ? `<br><span class="hint">${escapeHtml(r.linked_payment_label)}</span>` : ""}</td>
@@ -920,7 +1000,7 @@
             <button class="btn small danger" data-del-sale="${r.id}">Del</button>
           </td>
         </tr>`).join("")
-      : `<tr class="empty-row"><td colspan="13">No sales match these filters</td></tr>`;
+      : `<tr class="empty-row"><td colspan="14">No sales match these filters</td></tr>`;
 
     tb.querySelectorAll("[data-edit-sale]").forEach((btn) =>
       btn.addEventListener("click", () => editSale(rows.find((r) => String(r.id) === btn.dataset.editSale)))
@@ -951,7 +1031,7 @@
     $("sales-received").value = r.amount_received;
     $("sales-mode").value = r.mode_of_payment || "";
     $("sales-invoice").value = r.invoice_no || "";
-    $("sales-entity").value = r.business_entity || "";
+    setSalesEntity(r.business_entity || "");
     refreshAmountWarning();
     $("sales-tin").value = r.tin || "";
     $("sales-atc").value = r.atc || "";
@@ -1016,7 +1096,7 @@
      ===================================================================== */
   function initCashCountForm() {
     $("cashcount-date").value = todayISO();
-    $("cashcount-entity").value = currentSalesEntity;
+    $("cashcount-entity").value = currentSalesEntity || "SOLE PROPRIETORSHIP";
     $("cashcount-date").addEventListener("change", loadCashCountForDate);
     $("cashcount-entity").addEventListener("change", loadCashCountForDate);
     $("cashcount-save").addEventListener("click", saveCashCount);
@@ -1084,10 +1164,12 @@
      ===================================================================== */
   function initExpensesForm() {
     $("expenses-date").value = todayISO();
-    $("expenses-entity").value = currentExpensesEntity;
+    wireEntityPicker("expenses");
+    setExpensesEntity("");
     $("expenses-form").addEventListener("submit", async (e) => {
       e.preventDefault();
       if (!requireDb()) return;
+      if (!confirmEntityBeforeSave("expenses", currentExpensesEntity, $("expenses-date").value)) return;
       const id = $("expenses-id").value;
       const payload = {
         trx_date: $("expenses-date").value,
@@ -1125,17 +1207,19 @@
     $("expenses-f-search").addEventListener("keydown", (e) => {
       if (e.key === "Enter") { e.preventDefault(); loadExpenses(); }
     });
-    ["expenses-f-from", "expenses-f-to", "expenses-f-withholding"].forEach((id) => $(id).addEventListener("change", loadExpenses));
+    ["expenses-f-from", "expenses-f-to", "expenses-f-withholding", "expenses-f-entity"].forEach((id) => $(id).addEventListener("change", loadExpenses));
     $("expenses-f-clear").addEventListener("click", () => {
       ["expenses-f-from", "expenses-f-to", "expenses-f-category", "expenses-f-search"].forEach((id) => ($(id).value = ""));
       $("expenses-f-withholding").value = "";
+      $("expenses-f-entity").value = "";
       loadExpenses();
     });
     $("expenses-export").addEventListener("click", async () => {
       if (!requireDb()) return;
       const rows = await fetchExpensesRows();
-      downloadCSV(currentExpensesEntity === "CORPORATION" ? "expenses_corporation.csv" : "expenses_sole_prop.csv", rows, [
-        { label: "Date", key: "trx_date" }, { label: "Business", key: "business_name" },
+      const fEnt = $("expenses-f-entity").value;
+      downloadCSV(fEnt === "CORPORATION" ? "expenses_corporation.csv" : fEnt === "SOLE PROPRIETORSHIP" ? "expenses_sole_prop.csv" : "expenses_both_entities.csv", rows, [
+        { label: "Date", key: "trx_date" }, { label: "Entity", get: (r) => entityLabel(r.business_entity) }, { label: "Business", key: "business_name" },
         { label: "Category", key: "category" }, { label: "Tax Type", key: "tax_type" },
         { label: "Amount", key: "amount" }, { label: "Mode", key: "mode_of_payment" },
         { label: "TIN", key: "tin" }, { label: "ATC", key: "atc" }, { label: "Tax Withheld", key: "tax_withheld" },
@@ -1147,6 +1231,7 @@
     $("expenses-form").reset();
     $("expenses-id").value = "";
     $("expenses-entity").value = currentExpensesEntity;
+    paintEntityForm("expenses", currentExpensesEntity);
     $("expenses-date").value = todayISO();
     $("expenses-form-title").textContent = "Log an expense";
     $("expenses-cancel-edit").style.display = "none";
@@ -1322,8 +1407,10 @@
     // entity's unfiltered expenses log/CSV export can now pass 1000 rows.
     const from = $("expenses-f-from").value, to = $("expenses-f-to").value, cat = $("expenses-f-category").value.trim(), search = $("expenses-f-search").value.trim();
     const withholding = $("expenses-f-withholding").value;
+    const entityF = $("expenses-f-entity").value;
     const buildQ = (from_, to_) => {
-      let q = sb.from("expenses").select("*").eq("business_entity", currentExpensesEntity).is("deleted_at", null).order("trx_date", { ascending: false });
+      let q = sb.from("expenses").select("*").is("deleted_at", null).order("trx_date", { ascending: false }).order("id", { ascending: false });
+      if (entityF) q = q.eq("business_entity", entityF);
       if (from) q = q.gte("trx_date", from);
       if (to) q = q.lte("trx_date", to);
       if (cat) q = q.ilike("category", `%${cat}%`);
@@ -1346,7 +1433,7 @@
     const tb = $("expenses-table").querySelector("tbody");
     tb.innerHTML = rows.length
       ? rows.map((r) => `<tr>
-          <td>${fmtDate(r.trx_date)}</td><td>${escapeHtml(r.business_name)}</td><td>${escapeHtml(r.category || "")}</td>
+          <td>${fmtDate(r.trx_date)}</td><td>${entityBadge(r.business_entity)}</td><td>${escapeHtml(r.business_name)}</td><td>${escapeHtml(r.category || "")}</td>
           <td>${escapeHtml(r.tax_type || "")}</td><td class="num">₱ ${fmtMoney(r.amount)}</td><td>${escapeHtml(r.mode_of_payment || "")}</td>
           <td>${has2307.has(r.id) ? '<span class="badge good">2307</span>' : ""}</td>
           <td class="row-actions">
@@ -1354,7 +1441,7 @@
             <button class="btn small danger" data-del-exp="${r.id}">Del</button>
           </td>
         </tr>`).join("")
-      : `<tr class="empty-row"><td colspan="8">No expenses match these filters</td></tr>`;
+      : `<tr class="empty-row"><td colspan="9">No expenses match these filters</td></tr>`;
     tb.querySelectorAll("[data-edit-exp]").forEach((btn) =>
       btn.addEventListener("click", () => editExpense(rows.find((r) => String(r.id) === btn.dataset.editExp)))
     );
@@ -1374,7 +1461,7 @@
     $("expenses-category").value = r.category || "";
     $("expenses-mode").value = r.mode_of_payment || "";
     $("expenses-invoice").value = r.invoice_no || "";
-    $("expenses-entity").value = r.business_entity || "";
+    setExpensesEntity(r.business_entity || "");
     $("expenses-atc").value = r.atc || "";
     $("expenses-taxwithheld").value = r.tax_withheld ?? "";
     $("expenses-particulars").value = r.particulars || "";
@@ -1578,7 +1665,7 @@
     const total = importPreviewRows.reduce((a, r) => a + (isNaN(r.amount) ? 0 : Number(r.amount)), 0);
     const includedCount = $("expenses-import-table").querySelectorAll("[data-imp-include]:checked").length;
     $("expenses-import-summary").textContent =
-      `Importing into ${fullEntityLabel(currentExpensesEntity)}. ${importPreviewRows.length} row(s) parsed, ${includedCount} checked for import — total ₱ ${fmtMoney(total)}. Review the fields below (including TIN and OR no.), uncheck or fix any that look wrong, then import.`;
+      (currentExpensesEntity ? `Importing into ${fullEntityLabel(currentExpensesEntity)}.` : "⚠ Pick LIC Printing Shop or LIC Printing Corporation at the top of the expense form first — the import goes into that business.") + ` ${importPreviewRows.length} row(s) parsed, ${includedCount} checked for import — total ₱ ${fmtMoney(total)}. Review the fields below (including TIN and OR no.), uncheck or fix any that look wrong, then import.`;
   }
 
   function resetImportPanel() {
@@ -1591,6 +1678,8 @@
 
   async function confirmImport() {
     if (!requireDb()) return;
+    if (!confirmEntityBeforeSave("expenses", currentExpensesEntity, "")) return;
+    if (!confirm(`Import these expenses into ${fullEntityLabel(currentExpensesEntity)}?`)) return;
     const scope = $("expenses-import-scope").value;
     const rowsEl = $("expenses-import-table").querySelectorAll("tbody tr");
     const payload = [];
@@ -1840,22 +1929,54 @@
   /* =====================================================================
      RECEIVABLES
      ===================================================================== */
+  // Fetched rows are kept here so Year / Sort / Hide-credits only re-render
+  // instead of hitting the database again. Search and Entity are still
+  // applied server-side (they narrow what's fetched).
+  let lastReceivableRows = [];
+  // { key, dir } -- default is the old behavior: oldest first.
+  let receivablesSort = { key: "trx_date", dir: "asc" };
   let receivablesWired = false;
+  function wireReceivables() {
+    if (receivablesWired) return;
+    receivablesWired = true;
+    $("receivables-f-apply").addEventListener("click", loadReceivables);
+    $("receivables-f-entity").addEventListener("change", loadReceivables);
+    $("receivables-f-search").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { e.preventDefault(); loadReceivables(); }
+    });
+    $("receivables-f-year").addEventListener("change", renderReceivables);
+    $("receivables-f-hidecredits").addEventListener("change", renderReceivables);
+    $("receivables-f-sort").addEventListener("change", () => {
+      const [key, dir] = $("receivables-f-sort").value.split(":");
+      receivablesSort = { key, dir };
+      renderReceivables();
+    });
+    // Column headers: first click sorts by that column (numbers biggest
+    // first, text A-Z, dates oldest first), clicking again reverses it.
+    // Age is just the date the other way round, so it's mapped to Date.
+    document.querySelectorAll("#receivables-table [data-sort-rcv]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        let key = btn.dataset.sortRcv;
+        let firstDir = ["total_amount", "amount_received", "effective_balance"].includes(key) ? "desc" : "asc";
+        if (key === "age_days") { key = "trx_date"; firstDir = "asc"; }
+        receivablesSort = receivablesSort.key === key
+          ? { key, dir: receivablesSort.dir === "asc" ? "desc" : "asc" }
+          : { key, dir: firstDir };
+        renderReceivables();
+      })
+    );
+    $("receivables-f-clear").addEventListener("click", () => {
+      $("receivables-f-search").value = "";
+      $("receivables-f-entity").value = "";
+      $("receivables-f-year").value = "";
+      $("receivables-f-hidecredits").checked = false;
+      receivablesSort = { key: "trx_date", dir: "asc" };
+      loadReceivables();
+    });
+  }
   async function loadReceivables() {
     if (!requireDb()) return;
-    if (!receivablesWired) {
-      receivablesWired = true;
-      $("receivables-f-apply").addEventListener("click", loadReceivables);
-      $("receivables-f-entity").addEventListener("change", loadReceivables);
-      $("receivables-f-search").addEventListener("keydown", (e) => {
-        if (e.key === "Enter") { e.preventDefault(); loadReceivables(); }
-      });
-      $("receivables-f-clear").addEventListener("click", () => {
-        $("receivables-f-search").value = "";
-        $("receivables-f-entity").value = "";
-        loadReceivables();
-      });
-    }
+    wireReceivables();
     // Paged (see fetchAllPages) -- receivables aging has to account for
     // every open balance across the whole history, not just the oldest
     // 500-1000.
@@ -1866,19 +1987,67 @@
       // leftover nonzero balance could still show up here as an open
       // receivable. Same bug as Daily Sales/Dashboard recent sales/the
       // Commission Reconcile tool.
-      let q = sb.from("v_sales_status").select("*").neq("effective_balance", 0).is("deleted_at", null).order("trx_date", { ascending: true });
+      let q = sb.from("v_sales_status").select("*").neq("effective_balance", 0).is("deleted_at", null).order("trx_date", { ascending: true }).order("id", { ascending: true });
       if (search) q = q.ilike("tradename", `%${search}%`);
       if (entity) q = q.eq("business_entity", entity);
       return q.range(from_, to_);
     };
     const { data, error } = await fetchAllPages(buildQ);
     if (error) return toast(error.message, true);
-    const rows = data || [];
+    lastReceivableRows = data || [];
+    // Year dropdown lists only the years that actually have open balances
+    // (newest first), keeping the current pick if it's still there.
+    const yearSel = $("receivables-f-year");
+    const keep = yearSel.value;
+    const years = Array.from(new Set(lastReceivableRows.map((r) => String(r.trx_date || "").slice(0, 4)).filter(Boolean))).sort().reverse();
+    yearSel.innerHTML = `<option value="">All years</option>` + years.map((y) => `<option value="${y}">${y}</option>`).join("");
+    yearSel.value = years.includes(keep) ? keep : "";
+    renderReceivables();
+  }
+  function sortReceivableRows(rows, { key, dir }) {
+    const sign = dir === "desc" ? -1 : 1;
+    const numeric = ["total_amount", "amount_received", "effective_balance", "age_days"].includes(key);
+    const byDate = (a, b) => String(a.trx_date || "").localeCompare(String(b.trx_date || "")) || Number(a.id || 0) - Number(b.id || 0);
+    return rows.slice().sort((a, b) => {
+      if (numeric) return sign * (Number(a[key] || 0) - Number(b[key] || 0)) || byDate(a, b);
+      if (key === "trx_date") return sign * byDate(a, b);
+      // Text (Employee / Tradename): blanks always go to the bottom,
+      // whichever direction, then oldest first within the same name.
+      const av = String(a[key] || "").trim(), bv = String(b[key] || "").trim();
+      if (!av && bv) return 1;
+      if (av && !bv) return -1;
+      return sign * av.localeCompare(bv, undefined, { sensitivity: "base", numeric: true }) || byDate(a, b);
+    });
+  }
+  function renderReceivables() {
+    const year = $("receivables-f-year").value;
+    const hideCredits = $("receivables-f-hidecredits").checked;
+    let rows = lastReceivableRows;
+    if (year) rows = rows.filter((r) => String(r.trx_date || "").startsWith(year));
+    if (hideCredits) rows = rows.filter((r) => Number(r.effective_balance || 0) > 0);
+    rows = sortReceivableRows(rows, receivablesSort);
+
+    // Keep the Sort dropdown and the header arrows in step with each other.
+    const sortVal = `${receivablesSort.key}:${receivablesSort.dir}`;
+    const sortSel = $("receivables-f-sort");
+    if (Array.from(sortSel.options).some((o) => o.value === sortVal)) sortSel.value = sortVal;
+    document.querySelectorAll("#receivables-table [data-sort-rcv]").forEach((btn) => {
+      const arrow = btn.querySelector(".sort-arrow");
+      if (!arrow) return;
+      const k = btn.dataset.sortRcv;
+      arrow.textContent = k === receivablesSort.key ? (receivablesSort.dir === "asc" ? " ▲" : " ▼") : "";
+    });
+
+    // Cards follow the Year / Hide-credits filters. "Oldest unpaid" is the
+    // oldest row that still has money owing (a credit isn't "unpaid"),
+    // regardless of how the table is sorted.
     const total = rows.reduce((a, r) => a + Number(r.effective_balance || 0), 0);
-    const oldest = rows[0];
+    const owing = rows.filter((r) => Number(r.effective_balance || 0) > 0);
+    const oldest = sortReceivableRows(owing, { key: "trx_date", dir: "asc" })[0];
+    const credits = rows.length - owing.length;
     $("receivables-cards").innerHTML = `
-      <div class="stat-card"><div class="label">Total outstanding</div><div class="value warn">₱ ${fmtMoney(total)}</div></div>
-      <div class="stat-card"><div class="label">Open balances</div><div class="value">${rows.length}</div></div>
+      <div class="stat-card"><div class="label">Total outstanding${year ? " — " + year : ""}</div><div class="value warn">₱ ${fmtMoney(total)}</div></div>
+      <div class="stat-card"><div class="label">Open balances</div><div class="value">${rows.length}</div>${credits ? `<div class="foot">incl. ${credits} credit${credits === 1 ? "" : "s"} (negative balance)</div>` : ""}</div>
       <div class="stat-card"><div class="label">Oldest unpaid</div><div class="value" style="font-size:15px;">${oldest ? fmtDate(oldest.trx_date) + " — " + escapeHtml(oldest.tradename) : "—"}</div></div>
     `;
     const tb = $("receivables-table").querySelector("tbody");
@@ -1889,7 +2058,7 @@
           <td class="num">₱ ${fmtMoney(r.effective_balance)}</td><td>${r.age_days} day${r.age_days === 1 ? "" : "s"}</td>
           <td class="row-actions"><button class="btn small accent" data-pay="${r.id}" data-bal="${r.effective_balance}">Record payment</button></td>
         </tr>`).join("")
-      : `<tr class="empty-row"><td colspan="8">Nothing outstanding — everything's paid up 🎉</td></tr>`;
+      : `<tr class="empty-row"><td colspan="8">${lastReceivableRows.length ? "No open balances match these filters" : "Nothing outstanding — everything's paid up 🎉"}</td></tr>`;
     tb.querySelectorAll("[data-pay]").forEach((btn) =>
       btn.addEventListener("click", async () => {
         const amt = prompt(`Balance is ₱${fmtMoney(btn.dataset.bal)}. How much was just paid?`);

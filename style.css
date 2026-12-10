@@ -262,3 +262,37 @@ table.data tbody tr:last-child td { border-bottom: none; }
   .nav-group-label { display: none; }
   .content { padding: 16px; }
 }
+
+/* ---------- entity picker (merged Daily Sales / Expenses pages) ---------- */
+/* One page per kind of transaction, with the entity picked on the form.
+   Nothing is pre-selected on page load, so a sale/expense can't land in the
+   wrong entity by default; the form is color-coded once one is picked. */
+:root { --corp: #6a3d7a; --corp-dark: #4f2c5c; --corp-soft: #f1e8f4; --sp-soft: #e2eeee; }
+.entity-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 14px; }
+.entity-picker-label { font-size: 12.5px; font-weight: 650; color: var(--ink-soft); margin-right: 4px; }
+.entity-choice {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 1px;
+  border: 2px solid var(--border); background: var(--surface); color: var(--ink);
+  padding: 8px 16px; border-radius: var(--radius); cursor: pointer; font-size: 14px; font-weight: 650; font-family: inherit;
+}
+.entity-choice small { font-size: 11px; font-weight: 500; color: var(--ink-faint); }
+.entity-choice.sp:hover { border-color: var(--primary); }
+.entity-choice.corp:hover { border-color: var(--corp); }
+.entity-choice.sp.active { background: var(--primary); border-color: var(--primary); color: #fff; }
+.entity-choice.corp.active { background: var(--corp); border-color: var(--corp); color: #fff; }
+.entity-choice.active small { color: rgba(255,255,255,0.8); }
+.entity-picker.needs-pick .entity-choice { animation: entity-pulse 0.9s ease 2; }
+@keyframes entity-pulse { 50% { border-color: var(--bad); box-shadow: 0 0 0 3px var(--bad-soft); } }
+
+.entity-form { border-left: 5px solid var(--border); }
+.entity-form.is-sp { border-left-color: var(--primary); }
+.entity-form.is-corp { border-left-color: var(--corp); }
+.entity-form.is-sp .panel-head { background: var(--sp-soft); margin: -16px -18px 12px; padding: 12px 18px; border-radius: 0 var(--radius) 0 0; }
+.entity-form.is-corp .panel-head { background: var(--corp-soft); margin: -16px -18px 12px; padding: 12px 18px; border-radius: 0 var(--radius) 0 0; }
+.entity-form.is-corp button.btn.primary { background: var(--corp); border-color: var(--corp); }
+.entity-form.is-corp button.btn.primary:hover { background: var(--corp-dark); }
+.entity-tag { font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 999px; background: var(--surface-2); color: var(--ink-faint); }
+.entity-form.is-sp .entity-tag { background: var(--primary); color: #fff; }
+.entity-form.is-corp .entity-tag { background: var(--corp); color: #fff; }
+.badge.corp { background: var(--corp-soft); color: var(--corp); }
+.badge.sp { background: var(--sp-soft); color: var(--primary); }

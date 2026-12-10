@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>LIC Printing Shop — Financial System</title>
-<link rel="stylesheet" href="style.css?v=20260929" />
+<link rel="stylesheet" href="style.css?v=20261210" />
 </head>
 <body>
 
@@ -38,10 +38,8 @@
       <a class="nav-btn active" href="#dashboard" data-view="dashboard"><span class="ic">&#9673;</span> Dashboard</a>
 
       <div class="nav-group-label">Daily operations</div>
-      <a class="nav-btn" href="#sales-sp" data-view="sales-sp"><span class="ic">&#9755;</span> Sales — Sole Prop</a>
-      <a class="nav-btn" href="#sales-corp" data-view="sales-corp"><span class="ic">&#9755;</span> Sales — Corp</a>
-      <a class="nav-btn" href="#expenses-sp" data-view="expenses-sp"><span class="ic">&#9755;</span> Expenses — Sole Prop</a>
-      <a class="nav-btn" href="#expenses-corp" data-view="expenses-corp"><span class="ic">&#9755;</span> Expenses — Corp</a>
+      <a class="nav-btn" href="#sales" data-view="sales"><span class="ic">&#9755;</span> Daily Sales</a>
+      <a class="nav-btn" href="#expenses" data-view="expenses"><span class="ic">&#9755;</span> Expenses</a>
       <a class="nav-btn" href="#pettycash" data-view="pettycash"><span class="ic">&#9755;</span> Petty Cash</a>
       <a class="nav-btn" href="#receivables" data-view="receivables"><span class="ic">&#9755;</span> Receivables</a>
       <a class="nav-btn" href="#bills" data-view="bills"><span class="ic">&#9755;</span> Bill Tracker</a>
@@ -120,11 +118,15 @@
 
     <!-- ======================= DAILY SALES ======================= -->
     <section id="view-sales" class="view">
-      <p class="section-note">You're logging sales for <strong id="sales-entity-label"></strong>. To log a sale for the other entity, use its own page in the sidebar — this keeps the two from getting mixed up.</p>
       <p class="section-note">Enter a "Tax withheld" amount if the customer withheld EWT before paying you — a matching 2307 (Received) is created automatically in the 2307 Register, so you don't have to enter it twice.</p>
       <p class="section-note" id="sales-vat-threshold-banner" style="display:none;"></p>
-      <div class="panel">
-        <div class="panel-head"><h2 id="sales-form-title">Log a sale</h2></div>
+      <div class="panel entity-form" id="sales-form-panel">
+        <div class="panel-head"><h2 id="sales-form-title">Log a sale</h2><span class="entity-tag" id="sales-entity-label"></span></div>
+        <div class="entity-picker" id="sales-entity-picker">
+          <span class="entity-picker-label">Which business is this sale for?</span>
+          <button type="button" class="entity-choice sp" data-entity="SOLE PROPRIETORSHIP">LIC Printing Shop<small>Sole Proprietorship · VAT</small></button>
+          <button type="button" class="entity-choice corp" data-entity="CORPORATION">LIC Printing Corporation<small>Corporation · Non-VAT</small></button>
+        </div>
         <form id="sales-form" class="form-grid">
           <input type="hidden" id="sales-id" />
           <input type="hidden" id="sales-entity" />
@@ -172,7 +174,7 @@
           <div class="field wide"><label>Description / job</label><input id="sales-description" /></div>
           <div class="field wide"><label>Remarks</label><input id="sales-remarks" placeholder="FP / DP / balance notes..." /></div>
           <div class="form-actions wide">
-            <button type="submit" class="btn primary">Save sale</button>
+            <button type="submit" class="btn primary" id="sales-submit">Save sale</button>
             <button type="button" class="btn ghost" id="sales-cancel-edit" style="display:none;">Cancel edit</button>
             <span class="hint" id="sales-form-msg"></span>
           </div>
@@ -184,6 +186,13 @@
         <div class="filters">
           <div class="field"><label>From</label><input type="date" id="sales-f-from" /></div>
           <div class="field"><label>To</label><input type="date" id="sales-f-to" /></div>
+          <div class="field"><label>Entity</label>
+            <select id="sales-f-entity">
+              <option value="">Both</option>
+              <option value="SOLE PROPRIETORSHIP">Sole Prop only</option>
+              <option value="CORPORATION">Corp only</option>
+            </select>
+          </div>
           <div class="field"><label>Status</label>
             <select id="sales-f-status">
               <option value="">All</option>
@@ -199,7 +208,7 @@
         </div>
         <div class="table-wrap"><table class="data" id="sales-table">
           <thead><tr>
-            <th>Date</th><th>Tradename</th><th>Employee</th><th class="num">Total</th><th class="num">Received</th>
+            <th>Date</th><th>Entity</th><th>Tradename</th><th>Employee</th><th class="num">Total</th><th class="num">Received</th>
             <th class="num">Balance</th><th>Status</th><th>Mode</th><th>Xero Invoice</th><th>2307</th><th>Sales Rpt</th><th>Payment</th><th>Actions</th>
           </tr></thead>
           <tbody></tbody>
@@ -209,10 +218,14 @@
 
     <!-- ======================= DAILY EXPENSES ======================= -->
     <section id="view-expenses" class="view">
-      <p class="section-note">You're logging expenses for <strong id="expenses-entity-label"></strong>. To log an expense for the other entity, use its own page in the sidebar — this keeps the two from getting mixed up.</p>
       <p class="section-note">Enter a "Tax withheld" amount if you deducted EWT before paying this vendor — a matching 2307 (Issued) is created automatically in the 2307 Register, so you don't have to enter it twice.</p>
-      <div class="panel">
-        <div class="panel-head"><h2 id="expenses-form-title">Log an expense</h2></div>
+      <div class="panel entity-form" id="expenses-form-panel">
+        <div class="panel-head"><h2 id="expenses-form-title">Log an expense</h2><span class="entity-tag" id="expenses-entity-label"></span></div>
+        <div class="entity-picker" id="expenses-entity-picker">
+          <span class="entity-picker-label">Which business is this expense for?</span>
+          <button type="button" class="entity-choice sp" data-entity="SOLE PROPRIETORSHIP">LIC Printing Shop<small>Sole Proprietorship</small></button>
+          <button type="button" class="entity-choice corp" data-entity="CORPORATION">LIC Printing Corporation<small>Corporation</small></button>
+        </div>
         <form id="expenses-form" class="form-grid">
           <input type="hidden" id="expenses-id" />
           <input type="hidden" id="expenses-entity" />
@@ -242,7 +255,7 @@
           <div class="field wide"><label>Particulars</label><input id="expenses-particulars" /></div>
           <div class="field wide"><label>Remarks</label><input id="expenses-remarks" /></div>
           <div class="form-actions wide">
-            <button type="submit" class="btn primary">Save expense</button>
+            <button type="submit" class="btn primary" id="expenses-submit">Save expense</button>
             <button type="button" class="btn ghost" id="expenses-cancel-edit" style="display:none;">Cancel edit</button>
             <span class="hint" id="expenses-form-msg"></span>
           </div>
@@ -334,6 +347,13 @@
         <div class="filters">
           <div class="field"><label>From</label><input type="date" id="expenses-f-from" /></div>
           <div class="field"><label>To</label><input type="date" id="expenses-f-to" /></div>
+          <div class="field"><label>Entity</label>
+            <select id="expenses-f-entity">
+              <option value="">Both</option>
+              <option value="SOLE PROPRIETORSHIP">Sole Prop only</option>
+              <option value="CORPORATION">Corp only</option>
+            </select>
+          </div>
           <div class="field"><label>Category</label><input id="expenses-f-category" placeholder="e.g. FUEL" /></div>
           <div class="field"><label>Withholding</label>
             <select id="expenses-f-withholding">
@@ -349,7 +369,7 @@
         </div>
         <div class="table-wrap"><table class="data" id="expenses-table">
           <thead><tr>
-            <th>Date</th><th>Business</th><th>Category</th><th>Tax type</th><th class="num">Amount</th><th>Mode</th><th>Actions</th>
+            <th>Date</th><th>Entity</th><th>Business</th><th>Category</th><th>Tax type</th><th class="num">Amount</th><th>Mode</th><th>2307</th><th>Actions</th>
           </tr></thead>
           <tbody></tbody>
         </table></div>
@@ -420,17 +440,45 @@
               <option value="CORPORATION">Corporation only</option>
             </select>
           </div>
+          <div class="field"><label>Year</label>
+            <select id="receivables-f-year">
+              <option value="">All years</option>
+            </select>
+          </div>
+          <div class="field"><label>Sort by</label>
+            <select id="receivables-f-sort">
+              <option value="trx_date:asc">Date — oldest first</option>
+              <option value="trx_date:desc">Date — newest first</option>
+              <option value="effective_balance:desc">Balance — highest first</option>
+              <option value="effective_balance:asc">Balance — lowest first</option>
+              <option value="total_amount:desc">Total — highest first</option>
+              <option value="total_amount:asc">Total — lowest first</option>
+              <option value="amount_received:desc">Received — highest first</option>
+              <option value="amount_received:asc">Received — lowest first</option>
+              <option value="reference_person:asc">Employee — A to Z</option>
+              <option value="reference_person:desc">Employee — Z to A</option>
+              <option value="tradename:asc">Tradename — A to Z</option>
+              <option value="tradename:desc">Tradename — Z to A</option>
+            </select>
+          </div>
+          <div class="field checkbox-field" style="min-width:auto;"><input type="checkbox" id="receivables-f-hidecredits" /><label for="receivables-f-hidecredits">Hide credits (negative balances)</label></div>
           <button class="btn small accent" id="receivables-f-apply">Search</button>
           <button class="btn small ghost" id="receivables-f-clear">Clear</button>
         </div>
       </div>
       <div class="card-grid" id="receivables-cards"></div>
       <div class="panel">
-        <div class="panel-head"><h2>Outstanding balances</h2></div>
+        <div class="panel-head"><h2>Outstanding balances</h2><span class="hint">Click a column header to sort by it; click again to reverse.</span></div>
         <div class="table-wrap"><table class="data" id="receivables-table">
           <thead><tr>
-            <th>Date</th><th>Tradename</th><th>Employee</th><th class="num">Total</th><th class="num">Received</th>
-            <th class="num">Balance</th><th>Age</th><th>Actions</th>
+            <th><button type="button" class="btn ghost small" data-sort-rcv="trx_date" style="padding:2px 4px;">Date<span class="sort-arrow"></span></button></th>
+            <th><button type="button" class="btn ghost small" data-sort-rcv="tradename" style="padding:2px 4px;">Tradename<span class="sort-arrow"></span></button></th>
+            <th><button type="button" class="btn ghost small" data-sort-rcv="reference_person" style="padding:2px 4px;">Employee<span class="sort-arrow"></span></button></th>
+            <th class="num"><button type="button" class="btn ghost small" data-sort-rcv="total_amount" style="padding:2px 4px;">Total<span class="sort-arrow"></span></button></th>
+            <th class="num"><button type="button" class="btn ghost small" data-sort-rcv="amount_received" style="padding:2px 4px;">Received<span class="sort-arrow"></span></button></th>
+            <th class="num"><button type="button" class="btn ghost small" data-sort-rcv="effective_balance" style="padding:2px 4px;">Balance<span class="sort-arrow"></span></button></th>
+            <th><button type="button" class="btn ghost small" data-sort-rcv="age_days" style="padding:2px 4px;">Age<span class="sort-arrow"></span></button></th>
+            <th>Actions</th>
           </tr></thead>
           <tbody></tbody>
         </table></div>
@@ -1349,6 +1397,6 @@
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
 <script src="config.js" onerror="console.warn('config.js not found — copy config.example.js to config.js')"></script>
-<script src="app.js?v=20261207"></script>
+<script src="app.js?v=20261210"></script>
 </body>
 </html>
